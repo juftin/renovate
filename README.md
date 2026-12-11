@@ -75,7 +75,7 @@ The style preset is applied after the base preset, preserving its managers, labe
 
 | Preset | Reference | Includes |
 |---|---|---|
-| [Default](default.json) | `github><owner>/<repo>` | Conventional Commits, 7-day cooldown for npm/PyPI/crates, weekly lockfile maintenance, dashboard, labels and scopes, Docker major updates, GitHub Actions digest pinning, annotated dependencies and OCI images |
+| [Default](default.json) | `github><owner>/<repo>` | Conventional Commits, 7-day cooldown for npm/PyPI/crates, source-based PR grouping, weekly lockfile maintenance, dashboard, labels and scopes, Docker major updates, GitHub Actions digest pinning, annotated dependencies and OCI images |
 | [GitMoji](gitmoji.json) | `github><owner>/<repo>:gitmoji` | Commit style rules: 💥 major, ✨ minor, 🐛 patch, 📌 pins/digests, 👷 Actions, 🔒 lockfiles |
 | [Conventional](conventional.json) | `github><owner>/<repo>:conventional` | Commit style rules: `feat`, `fix`, `chore`, `ci` |
 | [Automerge](automerge.json) | `github><owner>/<repo>:automerge` | PR automerge for selected Actions, pre-commit, and Mise updates with passing checks |
@@ -88,6 +88,31 @@ Edit the preset files to customize shared settings. The runner applies them auto
 The default preset applies a **7-day release-age cooldown** to datasources that publish reliable release timestamps: npm, PyPI, and crates.io. It uses Renovate's `security:minimumReleaseAge*` presets, then overrides them to seven days for supported update types.
 
 The cooldown gates branch and PR creation (`internalChecksFilter: "strict"`), so Renovate does not open a PR until the release is old enough. Automerge then merges once required checks pass; the shipped automerge rules do not add a second cooldown. Datasources outside that set (GitHub Actions/releases, Docker, Python versions) are not gated, so they do not emit timestamp warnings or hold updates pending. Bumps, pins, replacements, rollbacks, lockfile maintenance, and vulnerability fixes remain manual.
+
+</details>
+
+<details>
+<summary>Pull request grouping</summary>
+
+Non-breaking updates are grouped by source, so each managed repository gets a small number of PRs:
+
+| Group | Scope |
+|---|---|
+| Python non-major | PyPI minor/patch for `>=1.0.0` |
+| Python pre-1.0 patches | PyPI patch only for `<1.0.0` |
+| npm non-major | npm minor/patch for `>=1.0.0` |
+| npm pre-1.0 patches | npm patch only for `<1.0.0` |
+| GitHub Actions non-major | Actions minor/patch/digest |
+| GitHub releases non-major | GitHub release minor/patch |
+| Docker digests | Docker digest and pin updates |
+| Gradle non-major | Gradle and wrapper minor/patch |
+| pre-commit hooks | All hook updates |
+| Mise tools | All tool updates |
+| Helm charts non-major | Helm minor/patch |
+| lockfile maintenance | Weekly lockfile maintenance |
+| security updates | Vulnerability-fix PRs |
+
+Majors and pre-1.0 minor updates stay ungrouped. The monorepo groups from `config:recommended` still apply to major updates; non-major monorepo packages join their source group. Lockfile maintenance and security fixes get their own PRs instead of mixing with routine updates.
 
 </details>
 

@@ -190,8 +190,109 @@ test("native pep621 lockfile maintenance is weekly and manually reviewed", async
   assert.equal(updates.length, 1);
   assert.equal(updates[0].isLockFileMaintenance, true);
   assert.equal(updates[0].automerge, false);
+  assert.equal(updates[0].groupName, "lockfile maintenance");
   assert.equal(updates[0].minimumReleaseAge ?? null, null);
   assert.deepEqual(updates[0].schedule, ["before 4am on monday"]);
+});
+
+
+test("non-major updates group by source", async () => {
+  const config = await policy();
+  const cases = [
+    { datasource: "pypi", manager: "pep621", updateType: "minor", group: "Python non-major" },
+    { datasource: "npm", manager: "npm", updateType: "patch", group: "npm non-major" },
+    { datasource: "github-tags", manager: "github-actions", updateType: "minor", group: "GitHub Actions non-major" },
+    { datasource: "github-releases", manager: "regex", updateType: "patch", group: "GitHub releases non-major" },
+    { datasource: "docker", manager: "dockerfile", updateType: "digest", group: "Docker digests" },
+    { datasource: "maven", manager: "gradle", updateType: "patch", group: "Gradle non-major" },
+    { datasource: "github-tags", manager: "pre-commit", updateType: "minor", group: "pre-commit hooks" },
+    { datasource: "github-releases", manager: "mise", updateType: "patch", group: "Mise tools" },
+    { datasource: "helm", manager: "helmv3", updateType: "minor", group: "Helm charts non-major" },
+  ];
+  for (const item of cases) {
+    const effective = await applyPackageRules({
+      ...config,
+      depName: "example",
+      packageName: "example",
+      currentValue: "1.2.3",
+      currentVersion: "1.2.3",
+      versioning: "semver",
+      ...item,
+    });
+    assert.equal(
+      effective.groupName,
+      item.group,
+      `${item.datasource}/${item.manager}/${item.updateType}`,
+    );
+  }
+});
+
+test("breaking updates stay ungrouped", async () => {
+  const config = await policy();
+  const cases = [
+    { datasource: "pypi", manager: "pep621", currentVersion: "1.2.3", updateType: "major" },
+    { datasource: "npm", manager: "npm", currentVersion: "1.2.3", updateType: "major" },
+    { datasource: "pypi", manager: "pep621", currentVersion: "0.5.0", updateType: "minor" },
+    { datasource: "npm", manager: "npm", currentVersion: "0.5.0", updateType: "minor" },
+    { datasource: "maven", manager: "gradle", currentVersion: "8.14.3", updateType: "major" },
+    { datasource: "github-tags", manager: "github-actions", currentVersion: "4.0.0", updateType: "major" },
+  ];
+  for (const item of cases) {
+    const effective = await applyPackageRules({
+      ...config,
+      depName: "example",
+      packageName: "example",
+      currentValue: item.currentVersion,
+      versioning: "semver",
+      ...item,
+    });
+    assert.equal(
+      effective.groupName ?? null,
+      null,
+      `${item.datasource}/${item.updateType}/${item.currentVersion}`,
+    );
+  }
+  const preOnePatch = await applyPackageRules({
+    ...config,
+    depName: "example",
+    packageName: "example",
+    datasource: "pypi",
+    manager: "pep621",
+    currentValue: "0.5.0",
+    currentVersion: "0.5.0",
+    versioning: "semver",
+    updateType: "patch",
+  });
+  assert.equal(preOnePatch.groupName, "Python pre-1.0 patches");
+});
+
+test("lockfile maintenance and security updates have dedicated groups", async () => {
+  const config = await policy();
+  const lockfile = await applyPackageRules({
+    ...config,
+    depName: "example",
+    packageName: "example",
+    datasource: "pypi",
+    manager: "pep621",
+    updateType: "lockFileMaintenance",
+  });
+  assert.equal(lockfile.groupName, "lockfile maintenance");
+  const security = await applyPackageRules({
+    ...config,
+    depName: "example",
+    packageName: "example",
+    datasource: "pypi",
+    manager: "pep621",
+    currentValue: "1.2.3",
+    currentVersion: "1.2.3",
+    versioning: "semver",
+    updateType: "patch",
+    isVulnerabilityAlert: true,
+    force: config.vulnerabilityAlerts,
+  });
+  assert.equal(security.groupName, "security updates");
+  assert.equal(security.minimumReleaseAge ?? null, null);
+  assert.equal(security.automerge, false);
 });
 
 test("runner does not inject a global UV_EXCLUDE_NEWER cutoff into child processes", () => {
