@@ -3,6 +3,9 @@
   "description": "Default Renovate configuration with Conventional Commits",
   "extends": [
     "config:recommended",
+    "security:minimumReleaseAgeNpm",
+    "security:minimumReleaseAgePypi",
+    "security:minimumReleaseAgeCrate",
     "docker:enableMajor",
     "docker:pinDigests",
     ":configMigration",
@@ -179,21 +182,20 @@
       ]
     },
     {
-      "description": "Keep pinning, recovery, and package-manager-controlled updates reviewable without unsupported release-age checks",
-      "matchUpdateTypes": [
-        "pin",
-        "pinDigest",
-        "lockFileMaintenance",
-        "lockfileUpdate",
-        "bump",
-        "replacement",
-        "rollback"
+      "description": "Apply a seven-day release-age cooldown to timestamped package datasources",
+      "matchDatasources": [
+        "npm",
+        "pypi",
+        "crate"
       ],
-      "minimumReleaseAge": null,
-      "automerge": false,
-      "prBodyNotes": [
-        "Release-age checks do not cover this update. Review pinning and recovery changes manually; configure the package manager cooldown for lockfile resolutions (for uv: [tool.uv] exclude-newer = \"7 days\")."
-      ]
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "minimumReleaseAge": "7 days"
     }
   ],
   "customManagers": [
@@ -224,9 +226,6 @@
       "datasourceTemplate": "docker"
     }
   ],
-  "internalChecksFilter": "strict",
-  "minimumReleaseAge": "7 days",
-  "minimumReleaseAgeBehaviour": "timestamp-optional",
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
@@ -236,7 +235,6 @@
   },
   "vulnerabilityAlerts": {
     "enabled": true,
-    "minimumReleaseAge": null,
     "automerge": false
   }
 }
