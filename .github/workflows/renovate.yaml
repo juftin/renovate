@@ -96,7 +96,7 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token || secrets.APP_TOKEN || secrets.RENOVATE_TOKEN }}
           configurationFile: .github/renovate-config.js
-          renovate-image: ghcr.io/renovatebot/renovate:44.164.6-full@sha256:de0a2f27db5323570c14eee2fa613f3d9e01156c0d4888daa6af665de0634b5e
+          renovate-image: ghcr.io/renovatebot/renovate:45.30.2-full@sha256:aa5d98128adc6e69631fd01810d2ecfa74068641be33117b45da38b8d57a64b0
         env:
           LOG_LEVEL: ${{ github.event.inputs.log_level || 'info' }}
           RENOVATE_DRY_RUN: ${{ github.event.inputs.dry_run != 'null' && github.event.inputs.dry_run || '' }}
