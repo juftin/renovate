@@ -3,7 +3,7 @@
   "description": "Inherits the runner's shared defaults; adds PR automerge for this repository",
   "packageRules": [
     {
-      "description": "Auto-merge GitHub Actions updates after 14 days",
+      "description": "Auto-merge GitHub Actions updates with passing checks",
       "matchManagers": [
         "github-actions"
       ],
@@ -14,14 +14,13 @@
         "patch",
         "digest"
       ],
-      "minimumReleaseAge": "14 days",
       "ignoreTests": false,
       "matchJsonata": [
-        "$exists(releaseTimestamp) and $not(isBump = true)"
+        "$not(isBump = true)"
       ]
     },
     {
-      "description": "Auto-merge pre-commit hook updates after 14 days",
+      "description": "Auto-merge pre-commit hook updates with passing checks",
       "matchManagers": [
         "pre-commit"
       ],
@@ -31,10 +30,9 @@
         "minor",
         "patch"
       ],
-      "minimumReleaseAge": "14 days",
       "ignoreTests": false,
       "matchJsonata": [
-        "$exists(releaseTimestamp) and $not(isBump = true)"
+        "$not(isBump = true)"
       ]
     }
   ]

@@ -75,39 +75,44 @@ The style preset is applied after the base preset, preserving its managers, labe
 
 | Preset | Reference | Includes |
 |---|---|---|
-| [Default](default.json) | `github><owner>/<repo>` | Conventional Commits, 7-day cool-down period with strict checks, weekly lockfile maintenance, dashboard, labels and scopes, Docker major updates, GitHub Actions digest pinning, annotated dependencies and OCI images |
+| [Default](default.json) | `github><owner>/<repo>` | Conventional Commits, 7-day cooldown for npm/PyPI/crates, source-based PR grouping, weekly lockfile maintenance, dashboard, labels and scopes, Docker major updates, GitHub Actions digest pinning, annotated dependencies and OCI images |
 | [GitMoji](gitmoji.json) | `github><owner>/<repo>:gitmoji` | Commit style rules: 💥 major, ✨ minor, 🐛 patch, 📌 pins/digests, 👷 Actions, 🔒 lockfiles |
 | [Conventional](conventional.json) | `github><owner>/<repo>:conventional` | Commit style rules: `feat`, `fix`, `chore`, `ci` |
-| [Automerge](automerge.json) | `github><owner>/<repo>:automerge` | PR automerge for selected Actions, pre-commit, and Mise updates after 14 days with passing checks |
+| [Automerge](automerge.json) | `github><owner>/<repo>:automerge` | PR automerge for selected Actions, pre-commit, and Mise updates with passing checks |
 
 Edit the preset files to customize shared settings. The runner applies them automatically; automerge is opt-in for downstream repositories. The runner's own [config](.renovaterc.json5) adds automerge for selected Actions and pre-commit updates and inherits the selected commit style.
 
 <details>
-<summary>Dependency cool-down and lockfile guidance</summary>
+<summary>Release-age cooldown</summary>
 
-The default preset applies a **7-day cool-down period** (`minimumReleaseAge: "7 days"`) with strict release-age checks (`internalChecksFilter: "strict"`). Timestamped releases remain pending in the Dependency Dashboard during this window. Sources without timestamps remain eligible for manual review (`minimumReleaseAgeBehaviour: "timestamp-optional"`), avoiding indefinite stalls for Python versions and non–Docker Hub registries.
+The default preset applies a **7-day release-age cooldown** to datasources that publish reliable release timestamps: npm, PyPI, and crates.io. It uses Renovate's `security:minimumReleaseAge*` presets, then overrides them to seven days for supported update types.
 
-The shipped automerge rules require a release timestamp, a **14-day cool-down**, and passing checks. Bumps, pins, replacements, rollbacks, and lockfile maintenance require manual review regardless of the order of the shipped presets. Vulnerability-fix PRs bypass Renovate's cool-down for immediate manual review; the package manager's own cutoff still applies.
+The cooldown gates branch and PR creation (`internalChecksFilter: "strict"`), so Renovate does not open a PR until the release is old enough. Automerge then merges once required checks pass; the shipped automerge rules do not add a second cooldown. Datasources outside that set (GitHub Actions/releases, Docker, Python versions) are not gated, so they do not emit timestamp warnings or hold updates pending. Bumps, pins, replacements, rollbacks, lockfile maintenance, and vulnerability fixes remain manual.
 
-### uv and lockfiles
+</details>
 
-Renovate's native `pep621` manager handles `pyproject.toml` and existing `uv.lock` files together. Weekly lockfile maintenance runs before 04:00 UTC on Mondays for manual review.
+<details>
+<summary>Pull request grouping</summary>
 
-The runner does not inject `UV_EXCLUDE_NEWER` globally: `uv` records that setting in `uv.lock` (`[options] exclude-newer-span`), which causes `uv sync --locked` and `uv lock --check` to fail in downstream repositories that do not declare a matching cutoff. To age newly resolved direct and transitive dependencies in a `uv` project, configure the cutoff in that repository's `pyproject.toml`:
+Non-breaking updates are grouped by source, so each managed repository gets a small number of PRs:
 
-```toml
-[tool.uv]
-exclude-newer = "7 days"
-```
+| Group | Scope |
+|---|---|
+| Python non-major | PyPI minor/patch for `>=1.0.0` |
+| Python pre-1.0 patches | PyPI patch only for `<1.0.0` |
+| npm non-major | npm minor/patch for `>=1.0.0` |
+| npm pre-1.0 patches | npm patch only for `<1.0.0` |
+| GitHub Actions non-major | Actions minor/patch/digest |
+| GitHub releases non-major | GitHub release minor/patch |
+| Docker digests | Docker digest and pin updates |
+| Gradle non-major | Gradle and wrapper minor/patch |
+| pre-commit hooks | All hook updates |
+| Mise tools | All tool updates |
+| Helm charts non-major | Helm minor/patch |
+| lockfile maintenance | Weekly lockfile maintenance |
+| security updates | Vulnerability-fix PRs |
 
-For a reviewed urgent fix, exempt only the affected package in the downstream project:
-
-```toml
-[tool.uv]
-exclude-newer-package = { affected-package = false }
-```
-
-Package-specific exceptions override the project cutoff. Remove the exception once the fixed release has aged. Private indexes without upload timestamps need an explicitly reviewed index-specific exception. Cooldowns do not detect known vulnerabilities: enable the dependency graph and Dependabot alerts, grant the App alert access, and add dependency review or a lockfile audit to downstream CI where supported.
+Majors and pre-1.0 minor updates stay ungrouped. The monorepo groups from `config:recommended` still apply to major updates; non-major monorepo packages join their source group. Lockfile maintenance and security fixes get their own PRs instead of mixing with routine updates.
 
 </details>
 
@@ -191,9 +196,9 @@ The workflow runs every 30 minutes, on relevant pushes to `main`, or manually:
 | `log_level` | `info` | `trace`, `debug`, `info`, `warn`, `error` |
 | `repo_cache` | `enabled` | `enabled`, `disabled`, `reset` |
 
-Runtime and validation use the same digest-pinned full Renovate image. Its bundled Node, uv, and Python provide the validation environment without installing npm packages. Renovate's native Actions manager updates both image references; a regression test checks that they stay synchronized. All runner invocations share one concurrency group, including targeted dispatches. Workflow tokens default to read-only and checkouts do not persist credentials.
+Runtime and validation use the same digest-pinned full Renovate image. Its bundled Node and Python provide the validation environment without installing npm packages. Renovate's native Actions manager updates both image references; a regression test checks that they stay synchronized. All runner invocations share one concurrency group, including targeted dispatches. Workflow tokens default to read-only and checkouts do not persist credentials.
 
-CI validates configuration, tests native release-policy behavior and real uv lockfile resolutions, retains commit-style checks, and runs `actionlint`. Local commit-style checks:
+CI validates configuration, tests native release-policy behavior, retains commit-style checks, and runs `actionlint`. Local commit-style checks:
 
 ```bash
 node --test .github/renovate-config.test.cjs
