@@ -26,6 +26,9 @@ const { filterInternalChecks } = await load(
 );
 const { api: semver } = await load("modules/versioning/semver/index.js");
 const { flattenUpdates } = await load("workers/repository/updates/flatten.js");
+const { generateBranchConfig } = await load(
+  "workers/repository/updates/generate.js",
+);
 const { extractPackageFile } = await load(
   "modules/manager/github-actions/extract.js",
 );
@@ -293,6 +296,47 @@ test("lockfile maintenance and security updates have dedicated groups", async ()
   assert.equal(security.groupName, "security updates");
   assert.equal(security.minimumReleaseAge ?? null, null);
   assert.equal(security.automerge, false);
+});
+
+test("gitmoji commits use the ⬆️ (deps) format with a trailing update-type suffix", async () => {
+  const config = await policy(["default.json", "gitmoji.json"]);
+  const cases = [
+    { updateType: "major", currentVersion: "1.2.0", newVersion: "2.0.0", suffix: "[💥]" },
+    { updateType: "minor", currentVersion: "1.2.0", newVersion: "1.3.0", suffix: "[✨]" },
+    { updateType: "patch", currentVersion: "1.2.0", newVersion: "1.2.1", suffix: "[🐛]" },
+  ];
+  for (const item of cases) {
+    const effective = await applyPackageRules({
+      ...config,
+      branchName: "renovate/package-foo",
+      groupName: null,
+      depName: "package-foo",
+      packageName: "package-foo",
+      datasource: "npm",
+      manager: "npm",
+      currentValue: item.currentVersion,
+      currentVersion: item.currentVersion,
+      newValue: item.newVersion,
+      newVersion: item.newVersion,
+      updateType: item.updateType,
+      newMajor: 1,
+      newMinor: 3,
+      newPatch: 0,
+      semanticCommits: "enabled",
+      isRange: false,
+      labels: [],
+      addLabels: [],
+      prBodyColumns: [],
+      prBodyDefinitions: {},
+      prBodyNotes: [],
+    });
+    const branch = generateBranchConfig([effective]);
+    assert.equal(
+      branch.commitMessage,
+      `⬆️ (deps): update package-foo ( ${item.currentVersion} →${item.newVersion}) ${item.suffix}`,
+      item.updateType,
+    );
+  }
 });
 
 test("runner does not inject a global UV_EXCLUDE_NEWER cutoff into child processes", () => {
