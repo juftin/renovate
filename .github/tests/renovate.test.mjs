@@ -21,12 +21,14 @@ const { GlobalConfig } = await load("config/global.js");
 const { mergeChildConfig } = await load("config/utils.js");
 const { resolveConfigPresets } = await load("config/presets/index.js");
 const { applyPackageRules } = await load("util/package-rules/index.js");
-const { checkMinimumReleaseAge } = await load("util/minimum-release-age.js");
 const { filterInternalChecks } = await load(
   "workers/repository/process/lookup/filter-checks.js",
 );
 const { api: semver } = await load("modules/versioning/semver/index.js");
 const { flattenUpdates } = await load("workers/repository/updates/flatten.js");
+const { generateBranchConfig } = await load(
+  "workers/repository/updates/generate.js",
+);
 const { extractPackageFile } = await load(
   "modules/manager/github-actions/extract.js",
 );
@@ -56,36 +58,76 @@ const dep = (extra = {}) => ({
   ...extra,
 });
 
-test("fresh releases wait; an older eligible version is selected", async () => {
-  const config = { ...(await policy()), ...dep() };
-  const fresh = { version: "1.0.2", releaseTimestamp: daysAgo(2) };
-  assert.equal(
-    (await filterInternalChecks(config, semver, "patch", [fresh]))
-      .pendingChecks,
-    true,
+test("shipped presets scope the release-age cooldown to timestamped datasources", () => {
+  const base = json("default.json");
+  assert.deepEqual(
+    base.extends.filter((preset) => preset.startsWith("security:minimumReleaseAge")),
+    [
+      "security:minimumReleaseAgeNpm",
+      "security:minimumReleaseAgePypi",
+      "security:minimumReleaseAgeCrate",
+    ],
   );
-  const result = await filterInternalChecks(config, semver, "patch", [
-    { version: "1.0.1", releaseTimestamp: daysAgo(8) },
-    fresh,
-  ]);
-  assert.equal(result.pendingChecks, false);
-  assert.equal(result.release.version, "1.0.1");
+  assert.equal(base.minimumReleaseAge, undefined);
+  for (const file of ["automerge.json", ".renovaterc.json5"]) {
+    assert.equal(json(file).minimumReleaseAge, undefined, file);
+  }
 });
 
-test("missing timestamps stay eligible for manual review in every shipped composition", async () => {
-  for (const files of [
-    ["default.json"],
-    ["default.json", "automerge.json"],
-    ["default.json", ".renovaterc.json5"],
+test("timestamped package releases wait seven days", async () => {
+  for (const [datasource, manager] of [
+    ["npm", "npm"],
+    ["pypi", "pep621"],
+    ["crate", "cargo"],
   ]) {
-    const config = { ...(await policy(files)), ...dep() };
-    const result = await filterInternalChecks(config, semver, "patch", [
-      { version: "1.0.1" },
+    const effective = await applyPackageRules({
+      ...(await policy()),
+      ...dep({ datasource, manager }),
+    });
+    assert.equal(effective.minimumReleaseAge, "7 days", datasource);
+    const fresh = { version: "1.0.2", releaseTimestamp: daysAgo(2) };
+    assert.equal(
+      (await filterInternalChecks(effective, semver, "patch", [fresh]))
+        .pendingChecks,
+      true,
+      datasource,
+    );
+    const result = await filterInternalChecks(effective, semver, "patch", [
+      { version: "1.0.1", releaseTimestamp: daysAgo(8) },
+      fresh,
     ]);
-    assert.equal(result.pendingChecks, false, files.join(" + "));
-    const effective = await applyPackageRules(config);
-    assert.equal(effective.automerge, false);
+    assert.equal(result.pendingChecks, false, datasource);
+    assert.equal(result.release.version, "1.0.1", datasource);
   }
+});
+
+test("other datasources are not gated by the cooldown", async () => {
+  for (const [datasource, manager] of [
+    ["github-tags", "github-actions"],
+    ["docker", "dockerfile"],
+  ]) {
+    const effective = await applyPackageRules({
+      ...(await policy()),
+      ...dep({ datasource, manager }),
+    });
+    assert.equal(effective.minimumReleaseAge ?? null, null, datasource);
+    const result = await filterInternalChecks(effective, semver, "patch", [
+      { version: "1.0.2", releaseTimestamp: daysAgo(0) },
+    ]);
+    assert.equal(result.pendingChecks, false, datasource);
+  }
+});
+
+test("package-manager-controlled updates are not gated by the cooldown", async () => {
+  const effective = await applyPackageRules({
+    ...(await policy()),
+    ...dep({
+      datasource: "npm",
+      manager: "npm",
+      updateType: "lockFileMaintenance",
+    }),
+  });
+  assert.equal(effective.minimumReleaseAge ?? null, null);
 });
 
 test("bumps remain manual regardless of shipped preset ordering", async () => {
@@ -99,48 +141,44 @@ test("bumps remain manual regardless of shipped preset ordering", async () => {
       ...dep({
         manager: "github-actions",
         isBump: true,
-        releaseTimestamp: daysAgo(20),
+        releaseTimestamp: daysAgo(0),
       }),
     });
     assert.equal(effective.automerge, false, files.join(" + "));
-    assert.equal(effective.minimumReleaseAge, null);
+    assert.equal(effective.minimumReleaseAge ?? null, null);
   }
 });
 
-test("automerge waits fourteen days; major and security fixes stay manual", async () => {
-  for (const files of [
-    ["default.json", "automerge.json"],
-    ["default.json", ".renovaterc.json5"],
-  ]) {
+test("automerge applies with passing checks; major and security fixes stay manual", async () => {
+  const compositions = [
+    {
+      files: ["default.json", "automerge.json"],
+      managers: ["github-actions", "pre-commit", "mise"],
+    },
+    {
+      files: ["default.json", ".renovaterc.json5"],
+      managers: ["github-actions", "pre-commit"],
+    },
+  ];
+  for (const { files, managers } of compositions) {
     const config = await policy(files);
-    for (const manager of ["github-actions", "pre-commit"]) {
+    for (const manager of managers) {
       const effective = await applyPackageRules({
         ...config,
-        ...dep({ manager, releaseTimestamp: daysAgo(8) }),
+        ...dep({ manager, releaseTimestamp: daysAgo(0) }),
       });
-      assert.equal(effective.automerge, true);
-      assert.equal(
-        checkMinimumReleaseAge(effective, daysAgo(8)).isPending,
-        true,
-      );
-      assert.equal(
-        checkMinimumReleaseAge(effective, daysAgo(15)).isPending,
-        false,
-      );
+      assert.equal(effective.automerge, true, `${files.join(" + ")}: ${manager}`);
+      assert.equal(effective.minimumReleaseAge ?? null, null, manager);
       const major = await applyPackageRules({
         ...config,
-        ...dep({ manager, updateType: "major", releaseTimestamp: daysAgo(20) }),
+        ...dep({ manager, updateType: "major" }),
       });
-      assert.equal(major.automerge, false);
+      assert.equal(major.automerge, false, manager);
       const security = await applyPackageRules({
         ...effective,
         force: config.vulnerabilityAlerts,
       });
-      assert.equal(security.automerge, false);
-      assert.equal(
-        checkMinimumReleaseAge(security, daysAgo(0)).isPending,
-        false,
-      );
+      assert.equal(security.automerge, false, manager);
     }
   }
 });
@@ -155,8 +193,150 @@ test("native pep621 lockfile maintenance is weekly and manually reviewed", async
   assert.equal(updates.length, 1);
   assert.equal(updates[0].isLockFileMaintenance, true);
   assert.equal(updates[0].automerge, false);
-  assert.equal(updates[0].minimumReleaseAge, null);
+  assert.equal(updates[0].groupName, "lockfile maintenance");
+  assert.equal(updates[0].minimumReleaseAge ?? null, null);
   assert.deepEqual(updates[0].schedule, ["before 4am on monday"]);
+});
+
+
+test("non-major updates group by source", async () => {
+  const config = await policy();
+  const cases = [
+    { datasource: "pypi", manager: "pep621", updateType: "minor", group: "Python non-major" },
+    { datasource: "npm", manager: "npm", updateType: "patch", group: "npm non-major" },
+    { datasource: "github-tags", manager: "github-actions", updateType: "minor", group: "GitHub Actions non-major" },
+    { datasource: "github-releases", manager: "regex", updateType: "patch", group: "GitHub releases non-major" },
+    { datasource: "docker", manager: "dockerfile", updateType: "digest", group: "Docker digests" },
+    { datasource: "maven", manager: "gradle", updateType: "patch", group: "Gradle non-major" },
+    { datasource: "github-tags", manager: "pre-commit", updateType: "minor", group: "pre-commit hooks" },
+    { datasource: "github-releases", manager: "mise", updateType: "patch", group: "Mise tools" },
+    { datasource: "helm", manager: "helmv3", updateType: "minor", group: "Helm charts non-major" },
+  ];
+  for (const item of cases) {
+    const effective = await applyPackageRules({
+      ...config,
+      depName: "example",
+      packageName: "example",
+      currentValue: "1.2.3",
+      currentVersion: "1.2.3",
+      versioning: "semver",
+      ...item,
+    });
+    assert.equal(
+      effective.groupName,
+      item.group,
+      `${item.datasource}/${item.manager}/${item.updateType}`,
+    );
+  }
+});
+
+test("breaking updates stay ungrouped", async () => {
+  const config = await policy();
+  const cases = [
+    { datasource: "pypi", manager: "pep621", currentVersion: "1.2.3", updateType: "major" },
+    { datasource: "npm", manager: "npm", currentVersion: "1.2.3", updateType: "major" },
+    { datasource: "pypi", manager: "pep621", currentVersion: "0.5.0", updateType: "minor" },
+    { datasource: "npm", manager: "npm", currentVersion: "0.5.0", updateType: "minor" },
+    { datasource: "maven", manager: "gradle", currentVersion: "8.14.3", updateType: "major" },
+    { datasource: "github-tags", manager: "github-actions", currentVersion: "4.0.0", updateType: "major" },
+  ];
+  for (const item of cases) {
+    const effective = await applyPackageRules({
+      ...config,
+      depName: "example",
+      packageName: "example",
+      currentValue: item.currentVersion,
+      versioning: "semver",
+      ...item,
+    });
+    assert.equal(
+      effective.groupName ?? null,
+      null,
+      `${item.datasource}/${item.updateType}/${item.currentVersion}`,
+    );
+  }
+  const preOnePatch = await applyPackageRules({
+    ...config,
+    depName: "example",
+    packageName: "example",
+    datasource: "pypi",
+    manager: "pep621",
+    currentValue: "0.5.0",
+    currentVersion: "0.5.0",
+    versioning: "semver",
+    updateType: "patch",
+  });
+  assert.equal(preOnePatch.groupName, "Python pre-1.0 patches");
+});
+
+test("lockfile maintenance and security updates have dedicated groups", async () => {
+  const config = await policy();
+  const lockfile = await applyPackageRules({
+    ...config,
+    depName: "example",
+    packageName: "example",
+    datasource: "pypi",
+    manager: "pep621",
+    updateType: "lockFileMaintenance",
+  });
+  assert.equal(lockfile.groupName, "lockfile maintenance");
+  const security = await applyPackageRules({
+    ...config,
+    depName: "example",
+    packageName: "example",
+    datasource: "pypi",
+    manager: "pep621",
+    currentValue: "1.2.3",
+    currentVersion: "1.2.3",
+    versioning: "semver",
+    updateType: "patch",
+    isVulnerabilityAlert: true,
+    force: config.vulnerabilityAlerts,
+  });
+  assert.equal(security.groupName, "security updates");
+  assert.equal(security.minimumReleaseAge ?? null, null);
+  assert.equal(security.automerge, false);
+});
+
+test("gitmoji commits use the ⬆️ (deps) format with a trailing update-type suffix", async () => {
+  const config = await policy(["default.json", "gitmoji.json"]);
+  const cases = [
+    { updateType: "major", currentVersion: "1.2.0", newVersion: "2.0.0", suffix: "[💥]" },
+    { updateType: "minor", currentVersion: "1.2.0", newVersion: "1.3.0", suffix: "[✨]" },
+    { updateType: "patch", currentVersion: "1.2.0", newVersion: "1.2.1", suffix: "[🐛]" },
+  ];
+  for (const item of cases) {
+    const effective = await applyPackageRules({
+      ...config,
+      branchName: "renovate/package-foo",
+      groupName: null,
+      depName: "package-foo",
+      packageName: "package-foo",
+      datasource: "npm",
+      manager: "npm",
+      currentValue: item.currentVersion,
+      currentVersion: item.currentVersion,
+      newValue: item.newVersion,
+      newVersion: item.newVersion,
+      updateType: item.updateType,
+      newMajor: 1,
+      newMinor: 3,
+      newPatch: 0,
+      semanticCommits: "enabled",
+      isRange: false,
+      labels: [],
+      addLabels: [],
+      prBodyColumns: [],
+      prBodyDefinitions: {},
+      prBodyNotes: [],
+    });
+    const branch = generateBranchConfig([effective]);
+    assert.equal(
+      branch.commitMessage,
+      `⬆️ (deps): update package-foo ( ${item.currentVersion} →${item.newVersion}) ${item.suffix}`,
+      item.updateType,
+    );
+  }
 });
 
 test("runner does not inject a global UV_EXCLUDE_NEWER cutoff into child processes", () => {

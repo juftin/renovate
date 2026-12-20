@@ -1,40 +1,35 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Safe automerge rules preset",
-  "internalChecksFilter": "strict",
   "vulnerabilityAlerts": {
-    "minimumReleaseAge": null,
     "automerge": false
   },
   "packageRules": [
     {
-      "description": "Auto-merge GitHub Actions updates after 14 days",
+      "description": "Auto-merge GitHub Actions updates with passing checks",
       "matchManagers": ["github-actions"],
-      "matchJsonata": ["$exists(releaseTimestamp) and $not(isBump = true)"],
+      "matchJsonata": ["$not(isBump = true)"],
       "automerge": true,
       "automergeType": "pr",
       "matchUpdateTypes": ["minor", "patch", "digest"],
-      "minimumReleaseAge": "14 days",
       "ignoreTests": false
     },
     {
-      "description": "Auto-merge pre-commit hook updates after 14 days",
+      "description": "Auto-merge pre-commit hook updates with passing checks",
       "matchManagers": ["pre-commit"],
-      "matchJsonata": ["$exists(releaseTimestamp) and $not(isBump = true)"],
+      "matchJsonata": ["$not(isBump = true)"],
       "automerge": true,
       "automergeType": "pr",
       "matchUpdateTypes": ["minor", "patch"],
-      "minimumReleaseAge": "14 days",
       "ignoreTests": false
     },
     {
-      "description": "Auto-merge Mise updates after 14 days",
+      "description": "Auto-merge Mise updates with passing checks",
       "matchManagers": ["mise"],
-      "matchJsonata": ["$exists(releaseTimestamp) and $not(isBump = true)"],
+      "matchJsonata": ["$not(isBump = true)"],
       "automerge": true,
       "automergeType": "pr",
       "matchUpdateTypes": ["minor", "patch", "digest"],
-      "minimumReleaseAge": "14 days",
       "ignoreTests": false
     }
   ]

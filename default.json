@@ -3,6 +3,9 @@
   "description": "Default Renovate configuration with Conventional Commits",
   "extends": [
     "config:recommended",
+    "security:minimumReleaseAgeNpm",
+    "security:minimumReleaseAgePypi",
+    "security:minimumReleaseAgeCrate",
     "docker:enableMajor",
     "docker:pinDigests",
     ":configMigration",
@@ -179,21 +182,107 @@
       ]
     },
     {
-      "description": "Keep pinning, recovery, and package-manager-controlled updates reviewable without unsupported release-age checks",
-      "matchUpdateTypes": [
-        "pin",
-        "pinDigest",
-        "lockFileMaintenance",
-        "lockfileUpdate",
-        "bump",
-        "replacement",
-        "rollback"
+      "description": "Apply a seven-day release-age cooldown to timestamped package datasources",
+      "matchDatasources": [
+        "npm",
+        "pypi",
+        "crate"
       ],
-      "minimumReleaseAge": null,
-      "automerge": false,
-      "prBodyNotes": [
-        "Release-age checks do not cover this update. Review pinning and recovery changes manually; configure the package manager cooldown for lockfile resolutions (for uv: [tool.uv] exclude-newer = \"7 days\")."
-      ]
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Group Python non-major updates",
+      "groupName": "Python non-major",
+      "groupSlug": "python-non-major",
+      "matchDatasources": ["pypi"],
+      "matchCurrentVersion": ">=1.0.0",
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "Group pre-1.0 Python patches separately",
+      "groupName": "Python pre-1.0 patches",
+      "groupSlug": "python-pre-1-0-patches",
+      "matchDatasources": ["pypi"],
+      "matchCurrentVersion": "<1.0.0",
+      "matchUpdateTypes": ["patch"]
+    },
+    {
+      "description": "Group npm non-major updates",
+      "groupName": "npm non-major",
+      "groupSlug": "npm-non-major",
+      "matchDatasources": ["npm"],
+      "matchCurrentVersion": ">=1.0.0",
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "Group pre-1.0 npm patches separately",
+      "groupName": "npm pre-1.0 patches",
+      "groupSlug": "npm-pre-1-0-patches",
+      "matchDatasources": ["npm"],
+      "matchCurrentVersion": "<1.0.0",
+      "matchUpdateTypes": ["patch"]
+    },
+    {
+      "description": "Group GitHub Actions non-major updates",
+      "groupName": "GitHub Actions non-major",
+      "groupSlug": "github-actions-non-major",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"]
+    },
+    {
+      "description": "Group GitHub release non-major updates",
+      "groupName": "GitHub releases non-major",
+      "groupSlug": "github-releases-non-major",
+      "matchDatasources": ["github-releases"],
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "Group Docker digest and pin updates",
+      "groupName": "Docker digests",
+      "groupSlug": "docker-digests",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest", "pinDigest"]
+    },
+    {
+      "description": "Group Gradle non-major updates",
+      "groupName": "Gradle non-major",
+      "groupSlug": "gradle-non-major",
+      "matchManagers": ["gradle", "gradle-wrapper"],
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "Group pre-commit hook updates",
+      "groupName": "pre-commit hooks",
+      "groupSlug": "pre-commit-hooks",
+      "matchManagers": ["pre-commit"],
+      "matchUpdateTypes": ["minor", "patch", "digest"]
+    },
+    {
+      "description": "Group Mise tool updates",
+      "groupName": "Mise tools",
+      "groupSlug": "mise-tools",
+      "matchManagers": ["mise"],
+      "matchUpdateTypes": ["minor", "patch", "digest"]
+    },
+    {
+      "description": "Group Helm chart non-major updates",
+      "groupName": "Helm charts non-major",
+      "groupSlug": "helm-non-major",
+      "matchDatasources": ["helm"],
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "Group lockfile maintenance updates",
+      "groupName": "lockfile maintenance",
+      "groupSlug": "lockfile-maintenance",
+      "matchUpdateTypes": ["lockFileMaintenance"]
     }
   ],
   "customManagers": [
@@ -224,9 +313,6 @@
       "datasourceTemplate": "docker"
     }
   ],
-  "internalChecksFilter": "strict",
-  "minimumReleaseAge": "7 days",
-  "minimumReleaseAgeBehaviour": "timestamp-optional",
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
@@ -237,6 +323,8 @@
   "vulnerabilityAlerts": {
     "enabled": true,
     "minimumReleaseAge": null,
-    "automerge": false
+    "automerge": false,
+    "groupName": "security updates",
+    "groupSlug": "security"
   }
 }
