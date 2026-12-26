@@ -17,7 +17,7 @@ jobs:
     name: validate-renovate-config
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/renovatebot/renovate:44.164.6-full@sha256:de0a2f27db5323570c14eee2fa613f3d9e01156c0d4888daa6af665de0634b5e
+      image: ghcr.io/renovatebot/renovate:45.54.6-full@sha256:d92cbd300fbc6a7ced32cdc89fc3d0d527fd25ff7794c04ca3c8756e0b2c21e0
       options: --user 0
     defaults:
       run:
